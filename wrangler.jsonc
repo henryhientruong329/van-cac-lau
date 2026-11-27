@@ -1,14 +1,19 @@
 {
   "name": "van-cac-lau",
-"main": "./worker.js",
+  "main": "./worker.js",
   "compatibility_date": "2026-05-15",
   "workers_dev": true,
   "assets": {
     "directory": "./site",
-"binding": "ASSETS",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application"
   },
-"vars": {
+  "vars": {
     "FACEBOOK_PAGE_ID": "1469158019612711"
+  },
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
   }
 }
