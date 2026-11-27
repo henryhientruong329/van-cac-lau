@@ -1,9 +1,11 @@
 {
   "name": "van-cac-lau",
+"main": "./worker.js",
   "compatibility_date": "2026-05-15",
   "workers_dev": true,
   "assets": {
     "directory": "./site",
+"binding": "ASSETS",
     "not_found_handling": "single-page-application"
   }
 }
