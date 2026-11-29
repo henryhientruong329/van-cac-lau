@@ -16,12 +16,33 @@ async function rpc(env, name, body = {}) {
   if (!res.ok) throw Error(`Supabase ${name}: HTTP ${res.status}`);
   return res.status === 204 ? null : res.json();
 }
+// Extractive summary: select representative sentences from this chapter only.
+export function summarizeChapter(value) {
+  const text=String(value||'').normalize('NFC').replace(/\*\*/g,'').replace(/\r\n?/g,'\n').trim();
+  if(!text)return '';
+  const sentences=(text.match(/[^.!?…\n]+(?:[.!?…]+[”’"']*|$)/gu)||[]).map(x=>x.trim()).filter(x=>x.length>=25);
+  const candidates=sentences.length?sentences:[text.replace(/\s+/g,' ')];
+  const stop=new Set('và là của có một những các đã đang sẽ thì mà với trong trên dưới đến từ cho được không cũng này đó ấy khi nhưng lại vào ra đi người nàng chàng hắn tôi ta nó họ anh cô ông bà chỉ còn như rất hơn rồi để về qua cùng phải mình'.split(' '));
+  const words=s=>s.toLocaleLowerCase('vi').match(/[\p{L}\p{N}]+/gu)||[];
+  const freq=new Map();
+  for(const sentence of candidates)for(const w of new Set(words(sentence).filter(w=>w.length>1&&!stop.has(w))))freq.set(w,(freq.get(w)||0)+1);
+  const ranked=candidates.map((sentence,index)=>{const terms=[...new Set(words(sentence).filter(w=>w.length>1&&!stop.has(w)))];return {sentence,index,score:terms.reduce((n,w)=>n+Math.log(1+(freq.get(w)||0)),0)/Math.sqrt(Math.max(1,terms.length))}}).sort((a,b)=>b.score-a.score||a.index-b.index);
+  const chosen=[];let length=0;
+  for(const item of ranked){if(chosen.length>=3)break;if(chosen.some(x=>x.sentence===item.sentence))continue;if(item.sentence.length>580||length+item.sentence.length+2>600)continue;chosen.push(item);length+=item.sentence.length+2}
+  if(!chosen.length){const s=ranked[0].sentence;return s.length<=600?s:s.slice(0,597).replace(/\s+\S*$/u,'')+'…'}
+  return chosen.sort((a,b)=>a.index-b.index).map(x=>x.sentence).join(' ');
+}
 export function messageFor(job) {
   const title = String(job.title || 'Tác phẩm mới').normalize('NFC').slice(0,200);
-  const summary = String(job.summary || '').normalize('NFC').trim().slice(0,600);
-  return [job.kind === 'new' ? '📖 TÁC PHẨM MỚI | VĂN CÁC LẦU' : '📚 CHƯƠNG MỚI | VĂN CÁC LẦU',
-    title, job.kind === 'chapter' ? `Đã cập nhật đến chương ${job.chapter_count}.` : '',
-    summary, 'Mời bạn ghé Văn Các Lầu và tiếp tục hành trình qua từng trang truyện.'].filter(Boolean).join('\n\n');
+  const isChapter=job.kind==='chapter';
+  // Never fall back to the whole book's introduction for a chapter notification.
+  const summary = isChapter?summarizeChapter(job.chapter_text):String(job.summary||'').normalize('NFC').trim().slice(0,600);
+  const chapterTitle=String(job.chapter_title||'').normalize('NFC').trim().slice(0,200);
+  return [isChapter?'📚 CHƯƠNG MỚI | VĂN CÁC LẦU':'📖 TÁC PHẨM MỚI | VĂN CÁC LẦU',
+    title, isChapter?`Đã cập nhật đến chương ${job.chapter_count}.`:'',
+    isChapter&&chapterTitle?chapterTitle:'',
+    summary?(isChapter?'Tóm tắt chương (trích ý chính):\n'+summary:summary):'',
+    'Mời bạn ghé Văn Các Lầu và tiếp tục hành trình qua từng trang truyện.'].filter(Boolean).join('\n\n');
 }
 export async function publishPending(env) {
   config(env);
