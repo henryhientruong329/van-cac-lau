@@ -1,0 +1,16 @@
+import {useEffect,useState} from 'react';
+import {db,configured} from './supabase';
+import {normalizeVietnamese} from './text';
+import {shortUpdate,updateLabel,type HomeUpdate} from './home-updates';
+export default function HomeUpdates({onOpen,onLibrary}:{onOpen:(item:HomeUpdate)=>void;onLibrary:()=>void}){
+ const [items,setItems]=useState<HomeUpdate[]>([]),[index,setIndex]=useState(0),[paused,setPaused]=useState(false),[hover,setHover]=useState(false),[focus,setFocus]=useState(false),[reduced,setReduced]=useState(false);
+ useEffect(()=>{const m=window.matchMedia('(prefers-reduced-motion: reduce)');const apply=()=>setReduced(m.matches);apply();m.addEventListener('change',apply);return()=>m.removeEventListener('change',apply)},[]);
+ useEffect(()=>{let active=true;async function load(){if(!configured())return;try{const {data,error}=await db().rpc('vcl_home_updates');if(!error&&active){setItems(data||[]);setIndex(i=>data?.length?i%data.length:0)}}catch{}}
+ void load();const timer=window.setInterval(load,60000);window.addEventListener('focus',load);return()=>{active=false;clearInterval(timer);window.removeEventListener('focus',load)}},[]);
+ useEffect(()=>{if(paused||hover||focus||reduced||items.length<2)return;const timer=window.setInterval(()=>setIndex(i=>(i+1)%items.length),7000);return()=>clearInterval(timer)},[paused,hover,focus,reduced,items.length,index]);
+ const item=items[index];const illustration='./home-reading-worlds.webp';
+ return <section className="home-news" aria-label="Tin mới Văn Các Lầu" onMouseEnter={()=>setHover(true)} onMouseLeave={()=>setHover(false)} onFocusCapture={()=>setFocus(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setFocus(false)}}>
+ <div className="home-news-art"><img src={illustration} alt="Khám phá Văn Các Lầu — ba thế giới đọc và cộng đồng thành viên" width="1672" height="941" fetchPriority="high"/></div>
+ <div className="home-news-copy"><div className="eyebrow">VĂN CÁC LẦU · CÓ GÌ MỚI?</div><div className="home-news-slide" key={item?.id||'welcome'}><span className="home-news-label">{item?updateLabel(item.kind):'Chào mừng bạn ghé đọc'}</span><h1>{item?normalizeVietnamese(item.title):'Mở một trang sách. Bước vào ngàn thế giới.'}</h1>{item?.kind==='chapter'&&<p className="home-news-chapter">Đã cập nhật đến chương {item.chapter_count}</p>}<p>{item?shortUpdate(item.excerpt||'Mời bạn khám phá nội dung mới tại Văn Các Lầu.'):'Từ những rung động dịu dàng đến giang hồ kỳ ảo, từ cuộc sống thân quen đến những vì sao xa. Câu chuyện tiếp theo đang chờ bạn.'}</p><div className="home-news-actions"><button className="primary" onClick={()=>item?onOpen(item):onLibrary()}>{item?.kind==='article'?'Đọc bài viết':item?.kind==='chapter'?'Đọc chương mới':item?'Khám phá truyện':'Khám phá thư viện'}</button>{item&&<button className="home-news-library" onClick={onLibrary}>Xem thư viện</button>}</div></div>
+ {items.length>1&&<div className="home-news-controls"><button aria-label="Tin trước" onClick={()=>setIndex(i=>(i-1+items.length)%items.length)}>Trước</button><span>{index+1} / {items.length}</span><button aria-label="Tin tiếp theo" onClick={()=>setIndex(i=>(i+1)%items.length)}>Tiếp</button><button aria-pressed={paused} onClick={()=>setPaused(v=>!v)}>{paused?'Tiếp tục':'Tạm dừng'}</button></div>}</div></section>
+}
