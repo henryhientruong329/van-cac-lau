@@ -32,17 +32,23 @@ export function summarizeChapter(value) {
   if(!chosen.length){const s=ranked[0].sentence;return s.length<=600?s:s.slice(0,597).replace(/\s+\S*$/u,'')+'…'}
   return chosen.sort((a,b)=>a.index-b.index).map(x=>x.sentence).join(' ');
 }
+export function photoFor(job) {
+  const candidates=job.kind==='chapter'?[job.chapter_image,job.book_cover]:[job.book_cover];
+  for(const candidate of candidates){try{const u=new URL(String(candidate||''));if(u.protocol==='https:'&&!u.username&&!u.password)return u.href}catch{}}
+  return '';
+}
+export function plainText(value){return String(value||'').normalize('NFC').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/\*\*/g,'').trim()}
+export function storyLink(job){return `https://van-cac-lau.henryhientruong329.workers.dev/?book=${encodeURIComponent(job.book_id)}`}
 export function messageFor(job) {
-  const title = String(job.title || 'Tác phẩm mới').normalize('NFC').slice(0,200);
-  const isChapter=job.kind==='chapter';
-  // Never fall back to the whole book's introduction for a chapter notification.
-  const summary = isChapter?summarizeChapter(job.chapter_text):String(job.summary||'').normalize('NFC').trim().slice(0,600);
-  const chapterTitle=String(job.chapter_title||'').normalize('NFC').trim().slice(0,200);
-  return [isChapter?'📚 CHƯƠNG MỚI | VĂN CÁC LẦU':'📖 TÁC PHẨM MỚI | VĂN CÁC LẦU',
-    title, isChapter?`Đã cập nhật đến chương ${job.chapter_count}.`:'',
-    isChapter&&chapterTitle?chapterTitle:'',
-    summary?(isChapter?'Tóm tắt chương (trích ý chính):\n'+summary:summary):'',
-    'Mời bạn ghé Văn Các Lầu và tiếp tục hành trình qua từng trang truyện.'].filter(Boolean).join('\n\n');
+  const title=plainText(job.title||'Tác phẩm mới').slice(0,200),isChapter=job.kind==='chapter';
+  const summary=summarizeChapter(plainText(isChapter?job.chapter_text:job.summary));
+  const chapterTitle=plainText(job.chapter_title).slice(0,200),author=plainText(job.author).slice(0,120);
+  return [isChapter?'📚 CHƯƠNG MỚI | VĂN CÁC LẦU':'📖 TRUYỆN MỚI | VĂN CÁC LẦU',title,
+    author?'Tác giả: '+author:'',isChapter?`Đã cập nhật đến chương ${job.chapter_count}.`:'',
+    isChapter&&chapterTitle?chapterTitle:'',summary?(isChapter?'Trong chương mới (trích ý chính):\n':'Khám phá câu chuyện:\n')+summary:'',
+    'Đọc tiếp tại Văn Các Lầu:\n'+storyLink(job),
+    'Một trang sách, một hành trình mới. Mời bạn ghé đọc và chia sẻ cảm nhận!',
+    '© Văn Các Lầu'].filter(Boolean).join('\n\n');
 }
 export async function publishPending(env) {
   config(env);
@@ -61,15 +67,19 @@ export async function publishPending(env) {
       } else if (!await rpc(env,'vcl_fb_public',{p_book:job.book_id})) {
         result = {p_status:'skipped',p_detail:'Truyện đã ẩn, lưu trữ hoặc xóa.'};
       } else {
-        const link = `https://van-cac-lau.henryhientruong329.workers.dev/?book=${encodeURIComponent(job.book_id)}`;
-        try {
-          const response = await fetch(`https://graph.facebook.com/v27.0/${PAGE}/feed`, {
+        const image=photoFor(job);
+        if(!image){
+          result={p_status:'failed',p_detail:'Thiếu ảnh HTTPS hợp lệ. Truyện mới cần ảnh bìa; chương mới cần ảnh chương hoặc ảnh bìa. Bổ sung ảnh rồi xử lý lại có kiểm tra.'};
+        } else if(!plainText(job.kind==='chapter'?job.chapter_text:job.summary)){
+          result={p_status:'failed',p_detail:'Thiếu nội dung tóm tắt trong hàng đợi. Kiểm tra đã chạy SQL 07 và 10; không lấy lời mở đầu thay chương mới.'};
+        } else try {
+          const response = await fetch(`https://graph.facebook.com/v27.0/${PAGE}/photos`, {
             method:'POST', headers:{Authorization:`Bearer ${env.FACEBOOK_PAGE_ACCESS_TOKEN}`,'Content-Type':'application/json'},
-            body:JSON.stringify({message:messageFor(job),link}), signal:AbortSignal.timeout(20000)
+            body:JSON.stringify({url:image,caption:messageFor(job),published:true}), signal:AbortSignal.timeout(20000)
           });
           const data = await response.json();
-          result = response.ok && data.id ? {p_status:'sent',p_detail:String(data.id)} :
-            {p_status:response.status >= 500 ? 'uncertain' : 'failed',p_detail:`Meta HTTP ${response.status}; code ${Number(data.error?.code)||0}; subcode ${Number(data.error?.error_subcode)||0}`};
+          result = response.ok && (data.post_id||data.id) ? {p_status:'sent',p_detail:String(data.post_id||data.id)} :
+            {p_status:response.ok || response.status >= 500 ? 'uncertain' : 'failed',p_detail:`Meta HTTP ${response.status}; code ${Number(data.error?.code)||0}; subcode ${Number(data.error?.error_subcode)||0}`};
         } catch {
           result = {p_status:'uncertain',p_detail:'Không xác nhận được kết quả từ Meta. Kiểm tra Fanpage trước khi gửi lại.'};
         }
