@@ -54,22 +54,22 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
       const audio = new AudioContext();
       const current: Session = {audio,abort:new AbortController()};
       session.current = current;
+      let ahead: {text:string; audio:Promise<AudioBuffer>} | undefined;
+      async function loadLine(text:string, offset:number) {
+        const query = new URLSearchParams({book:bookId,chapter:String(chapterIndex),part:String(offset),voice:selected});
+        const response = await fetch('/api/narration?'+query,{method:'POST',body:text,signal:current.abort.signal});
+        if (!response.ok) throw new Error((await response.text()).slice(0,200));
+        return audio.decodeAudioData(await response.arrayBuffer());
+      }
       const render = async () => {
         try {
           const root = document.getElementById('reader-story-text');
           const line = root && spokenLine(root,cursor.current);
           if (!root || !line) throw Error('empty page');
-          const query = new URLSearchParams({book:bookId,chapter:String(chapterIndex),part:String(cursor.current),voice:selected});
-          const response = await fetch('/api/narration?'+query,{method:'POST',body:line.range.toString(),signal:current.abort.signal});
-          if (!response.ok) {
-            const reason = await response.text();
-            if (session.current === current) {
-              fail();
-              if(reason && reason.length < 200) setNotice(reason);
-            }
-            return;
-          }
-          const buffer = await audio.decodeAudioData(await response.arrayBuffer());
+          const text = line.range.toString();
+          const pending = ahead;
+          ahead = undefined;
+          const buffer = await (pending?.text === text ? pending.audio : loadLine(text,cursor.current));
           if (session.current !== current) return;
           const source = audio.createBufferSource();
           source.buffer = buffer;
@@ -91,7 +91,23 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
           clearMark.current = markLine(root,line.range);
           source.start();
           setState('playing');
-        } catch { if (session.current === current) fail(); }
+          if (!line.last) {
+            const offset = cursor.current + line.count;
+            const next = spokenLine(root,offset);
+            if (next) {
+              const text = next.range.toString();
+              const prepared = loadLine(text,offset);
+              // Playback handles failures when it reaches this line.
+              void prepared.catch(() => {});
+              ahead = {text,audio:prepared};
+            }
+          }
+        } catch (error) {
+          if (session.current === current) {
+            fail();
+            if (error instanceof Error && /[À-ỹ]/u.test(error.message)) setNotice(error.message);
+          }
+        }
       };
       current.render = render;
       void audio.resume().then(() => { if(session.current === current) render(); })
