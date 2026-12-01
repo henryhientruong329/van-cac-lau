@@ -1,16 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
-import { richPlain } from './rich-text';
+import { paragraphs } from '../narration/paragraphs.js';
 
 type Voice = 'female' | 'male';
-type Session = {audio: AudioContext; worker: Worker};
+type Session = {audio: AudioContext; abort: AbortController};
 const preference = 'vcl-southern-voice';
 
-export default function ListenChapter({chapter}: {chapter: {text:string; richHtml?:string}}) {
-  const parts = useMemo(() => {
-    const text = chapter.richHtml ? richPlain(chapter.richHtml) : chapter.text;
-    return (text || '').replace(/\*\*/g,'').match(/(?:\S+\s*){1,100}/gu) || [];
-  }, [chapter.text, chapter.richHtml]);
+export default function ListenChapter({chapter,bookId,chapterIndex}: {chapter:{text:string};bookId:string;chapterIndex:number}) {
+  const parts = useMemo(() => paragraphs(chapter.text),[chapter.text]);
   const [voice,setVoice] = useState<Voice>(() => {
     try { return localStorage.getItem(preference) === 'male' ? 'male' : 'female'; }
     catch { return 'female'; }
@@ -22,7 +19,7 @@ export default function ListenChapter({chapter}: {chapter: {text:string; richHtm
   function release() {
     const current = session.current;
     session.current = null;
-    if (current) { current.worker.terminate(); void current.audio.close().catch(()=>{}); }
+    if (current) { current.abort.abort(); void current.audio.close().catch(()=>{}); }
   }
   useEffect(() => () => release(), []);
   function start(selected: Voice) {
@@ -34,18 +31,22 @@ export default function ListenChapter({chapter}: {chapter: {text:string; richHtm
       setNotice('Chưa phát được giọng đọc. Kiểm tra kết nối rồi chọn Nghe tiếp.');
     };
     try {
-      const worker = new Worker('/southern-voice/render.js',{type:'module'});
-      let audio: AudioContext;
-      try { audio = new AudioContext(); } catch (error) { worker.terminate(); throw error; }
-      const current = {worker,audio};
+      const audio = new AudioContext();
+      const current = {audio,abort:new AbortController()};
       session.current = current;
-      const render = () => worker.postMessage({text:parts[cursor.current],voice:selected});
-      worker.onerror = () => { if (session.current === current) fail(); };
-      worker.onmessage = async ({data}) => {
-        if (session.current !== current) return;
+      const render = async () => {
         try {
-          if (!data) throw Error();
-          const buffer = await audio.decodeAudioData(data);
+          const query = new URLSearchParams({book:bookId,chapter:String(chapterIndex),part:String(cursor.current),voice:selected});
+          const response = await fetch('/api/narration?'+query,{signal:current.abort.signal});
+          if (!response.ok) {
+            const reason = await response.text();
+            if (session.current === current) {
+              fail();
+              if(reason && reason.length < 200) setNotice(reason);
+            }
+            return;
+          }
+          const buffer = await audio.decodeAudioData(await response.arrayBuffer());
           if (session.current !== current) return;
           const source = audio.createBufferSource();
           source.buffer = buffer;
@@ -70,7 +71,7 @@ export default function ListenChapter({chapter}: {chapter: {text:string; richHtm
       try { localStorage.setItem(preference,selected); } catch {}
       if (session.current) start(selected);
     }}>
-      <option value="female">Nữ miền Nam</option><option value="male">Nam miền Nam</option>
+      <option value="female">Diễm My · Nữ miền Nam</option><option value="male">Minh Quân · Nam miền Nam</option>
     </select></label>
     <button type="button" disabled={!parts.length} onClick={() => {
       if (session.current) { release(); setState('paused'); }

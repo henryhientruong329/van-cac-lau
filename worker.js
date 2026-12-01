@@ -1,3 +1,4 @@
+import { narrate } from './narration/service.js';
 // Văn Các Lầu: server-only Facebook publisher. No public publishing endpoint.
 const PAGE = '1469158019612711';
 function config(env) {
@@ -51,6 +52,7 @@ export function messageFor(job) {
     '© Văn Các Lầu'].filter(Boolean).join('\n\n');
 }
 export async function publishPending(env) {
+  console.log('Văn Các Lầu | Facebook Photos | cron started');
   config(env);
   // A claim is never automatically reused: uncertain network results require review.
   for (let i=0;i<5;i++) {
@@ -94,6 +96,10 @@ export async function publishPending(env) {
   }
 }
 export default {
-  async fetch(request,env) { return env.ASSETS.fetch(request); },
+  async fetch(request,env,ctx) {
+    if (new URL(request.url).pathname !== '/api/narration') return env.ASSETS.fetch(request);
+    try { return await narrate(request,env,ctx); }
+    catch { return new Response('Tạm thời chưa tải được giọng đọc.',{status:502}); }
+  },
   async scheduled(controller,env,ctx) { ctx.waitUntil(publishPending(env)); }
 };
