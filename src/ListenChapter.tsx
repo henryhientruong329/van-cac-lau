@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
-import { paragraphs } from '../narration/paragraphs.js';
+import { spokenLine, markLine } from './spoken-line';
 
 type Voice = 'female' | 'male';
 type Session = {audio: AudioContext; abort: AbortController; nextPage?:number; render?:()=>void};
@@ -9,8 +9,8 @@ const preference = 'vcl-southern-voice';
 export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapterIndex}: {
   page:number; pageText:string; hasNext:boolean; onTurn:(page:number)=>void; bookId:string; chapterIndex:number
 }) {
-  const parts = useMemo(() => paragraphs(pageText),[pageText]);
-  const visible = useRef({page,parts,hasNext,onTurn});
+  const clearMark = useRef<(() => void) | null>(null);
+  const visible = useRef({page,hasNext,onTurn});
   const [voice,setVoice] = useState<Voice>(() => {
     try { return localStorage.getItem(preference) === 'male' ? 'male' : 'female'; }
     catch { return 'female'; }
@@ -21,7 +21,7 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
   const session = useRef<Session|null>(null);
   useLayoutEffect(() => {
     const changed = visible.current.page !== page;
-    visible.current = {page,parts,hasNext,onTurn};
+    visible.current = {page,hasNext,onTurn};
     if (!changed) return;
     cursor.current = 0;
     setNotice('');
@@ -33,8 +33,10 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
       release();
       setState('idle');
     }
-  }, [page,parts,hasNext,onTurn]);
+  }, [page,hasNext,onTurn]);
   function release() {
+    clearMark.current?.();
+    clearMark.current = null;
     const current = session.current;
     session.current = null;
     if (current) { current.abort.abort(); void current.audio.close().catch(()=>{}); }
@@ -54,8 +56,11 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
       session.current = current;
       const render = async () => {
         try {
+          const root = document.getElementById('reader-story-text');
+          const line = root && spokenLine(root,cursor.current);
+          if (!root || !line) throw Error('empty page');
           const query = new URLSearchParams({book:bookId,chapter:String(chapterIndex),part:String(cursor.current),voice:selected});
-          const response = await fetch('/api/narration?'+query,{method:'POST',body:visible.current.parts[cursor.current],signal:current.abort.signal});
+          const response = await fetch('/api/narration?'+query,{method:'POST',body:line.range.toString(),signal:current.abort.signal});
           if (!response.ok) {
             const reason = await response.text();
             if (session.current === current) {
@@ -72,7 +77,9 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
           source.onended = () => {
             if (session.current !== current) return;
             const shown = visible.current;
-            if (++cursor.current < shown.parts.length) render();
+            clearMark.current?.();
+            cursor.current += line.count;
+            if (!line.last) render();
             else if (shown.hasNext) {
               cursor.current = 0;
               current.nextPage = shown.page + 1;
@@ -81,6 +88,7 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
             }
             else { release(); cursor.current = 0; setState('idle'); setNotice('Đã nghe hết chương.'); }
           };
+          clearMark.current = markLine(root,line.range);
           source.start();
           setState('playing');
         } catch { if (session.current === current) fail(); }
@@ -99,7 +107,7 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
     }}>
       <option value="female">Diễm My · Nữ miền Nam</option><option value="male">Minh Quân · Nam miền Nam</option>
     </select></label>
-    <button type="button" disabled={!parts.length} onClick={() => {
+    <button type="button" disabled={!pageText.trim()} onClick={() => {
       if (session.current) { release(); setState('paused'); }
       else start(voice);
     }}><Volume2 size={18}/>{state === 'loading' || state === 'playing' ? 'Tạm dừng' : state === 'paused' ? 'Nghe tiếp' : 'Nghe truyện'}</button>
