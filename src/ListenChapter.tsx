@@ -2,57 +2,83 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
 import { richPlain } from './rich-text';
 
+type Voice = 'female' | 'male';
+type Session = {audio: AudioContext; worker: Worker};
+const preference = 'vcl-southern-voice';
+
 export default function ListenChapter({chapter}: {chapter: {text:string; richHtml?:string}}) {
-  const engine = window.speechSynthesis;
   const parts = useMemo(() => {
     const text = chapter.richHtml ? richPlain(chapter.richHtml) : chapter.text;
-    // Short utterances also provide a natural restart point after a pause.
-    return (text || '').replace(/\*\*/g, '').match(/[^\s][\s\S]{0,149}?(?:[.!?…]+(?=\s|$)|\n+|$)|[^\s][\s\S]{0,149}(?:\s|$)|\S{1,150}/gu) || [];
+    return (text || '').replace(/\*\*/g,'').match(/(?:\S+\s*){1,100}/gu) || [];
   }, [chapter.text, chapter.richHtml]);
-  const [state, setState] = useState<'idle'|'playing'|'paused'>('idle');
-  const [notice, setNotice] = useState('');
+  const [voice,setVoice] = useState<Voice>(() => {
+    try { return localStorage.getItem(preference) === 'male' ? 'male' : 'female'; }
+    catch { return 'female'; }
+  });
+  const [state,setState] = useState<'idle'|'loading'|'playing'|'paused'>('idle');
+  const [notice,setNotice] = useState('');
   const cursor = useRef(0);
-  const active = useRef<SpeechSynthesisUtterance | null>(null);
-  function cancel() {
-    if (active.current) {
-      active.current = null;
-      engine.cancel();
-    }
+  const session = useRef<Session|null>(null);
+  function release() {
+    const current = session.current;
+    session.current = null;
+    if (current) { current.worker.terminate(); void current.audio.close().catch(()=>{}); }
   }
-  useEffect(() => () => cancel(), [engine]);
-  function speak() {
-    const speech = new SpeechSynthesisUtterance(parts[cursor.current]);
-    speech.lang = 'vi-VN';
-    const voice = engine.getVoices().find(v => /^vi(?:[-_]|$)/i.test(v.lang));
-    if (voice) speech.voice = voice;
-    active.current = speech;
-    speech.onend = () => {
-      if (active.current !== speech) return;
-      if (++cursor.current < parts.length) speak();
-      else {
-        active.current = null;
-        cursor.current = 0;
-        setState('idle');
-        setNotice('Đã nghe hết chương.');
-      }
+  useEffect(() => () => release(), []);
+  function start(selected: Voice) {
+    release();
+    setNotice('');
+    setState('loading');
+    const fail = () => {
+      release(); setState('paused');
+      setNotice('Chưa phát được giọng đọc. Kiểm tra kết nối rồi chọn Nghe tiếp.');
     };
-    speech.onerror = () => {
-      if (active.current !== speech) return;
-      active.current = null;
-      setState('paused');
-      setNotice('Chưa phát được âm thanh. Hãy kiểm tra giọng đọc tiếng Việt trên thiết bị rồi bấm nghe tiếp.');
-    };
-    engine.speak(speech);
+    try {
+      const worker = new Worker('/southern-voice/render.js',{type:'module'});
+      let audio: AudioContext;
+      try { audio = new AudioContext(); } catch (error) { worker.terminate(); throw error; }
+      const current = {worker,audio};
+      session.current = current;
+      const render = () => worker.postMessage({text:parts[cursor.current],voice:selected});
+      worker.onerror = () => { if (session.current === current) fail(); };
+      worker.onmessage = async ({data}) => {
+        if (session.current !== current) return;
+        try {
+          if (!data) throw Error();
+          const buffer = await audio.decodeAudioData(data);
+          if (session.current !== current) return;
+          const source = audio.createBufferSource();
+          source.buffer = buffer;
+          source.connect(audio.destination);
+          source.onended = () => {
+            if (session.current !== current) return;
+            if (++cursor.current < parts.length) render();
+            else { release(); cursor.current = 0; setState('idle'); setNotice('Đã nghe hết chương.'); }
+          };
+          source.start();
+          setState('playing');
+        } catch { if (session.current === current) fail(); }
+      };
+      void audio.resume().then(() => { if(session.current === current) render(); })
+        .catch(() => { if(session.current === current) fail(); });
+    } catch { fail(); }
   }
   return <div className="chapter-listener">
-    <button type="button" disabled={!engine || !window.SpeechSynthesisUtterance || !parts.length} onClick={() => {
-      setNotice('');
-      if (state === 'playing') { cancel(); setState('paused'); }
-      else { setState('playing'); speak(); }
-    }}><Volume2 size={18}/> {state === 'playing' ? 'Tạm dừng' : state === 'paused' ? 'Nghe tiếp' : 'Nghe truyện'}</button>
+    <label>Giọng đọc <select value={voice} onChange={e => {
+      const selected = e.target.value as Voice;
+      setVoice(selected);
+      try { localStorage.setItem(preference,selected); } catch {}
+      if (session.current) start(selected);
+    }}>
+      <option value="female">Nữ miền Nam</option><option value="male">Nam miền Nam</option>
+    </select></label>
+    <button type="button" disabled={!parts.length} onClick={() => {
+      if (session.current) { release(); setState('paused'); }
+      else start(voice);
+    }}><Volume2 size={18}/>{state === 'loading' || state === 'playing' ? 'Tạm dừng' : state === 'paused' ? 'Nghe tiếp' : 'Nghe truyện'}</button>
     {state !== 'idle' && <button type="button" onClick={() => {
-      cancel(); cursor.current = 0; setState('idle'); setNotice('');
+      release(); cursor.current = 0; setState('idle'); setNotice('');
     }}>Dừng</button>}
-    <small role="status">{!engine || !window.SpeechSynthesisUtterance ? 'Trình duyệt này chưa hỗ trợ đọc thành tiếng.' : notice}</small>
+    <small role="status">{state === 'loading' ? 'Đang chuẩn bị giọng đọc…' : notice}</small>
   </div>;
 }
