@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
 import { paragraphs } from '../narration/paragraphs.js';
 
 type Voice = 'female' | 'male';
-type Session = {audio: AudioContext; abort: AbortController};
+type Session = {audio: AudioContext; abort: AbortController; nextPage?:number; render?:()=>void};
 const preference = 'vcl-southern-voice';
 
-export default function ListenChapter({chapter,bookId,chapterIndex}: {chapter:{text:string};bookId:string;chapterIndex:number}) {
-  const parts = useMemo(() => paragraphs(chapter.text),[chapter.text]);
+export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapterIndex}: {
+  page:number; pageText:string; hasNext:boolean; onTurn:(page:number)=>void; bookId:string; chapterIndex:number
+}) {
+  const parts = useMemo(() => paragraphs(pageText),[pageText]);
+  const visible = useRef({page,parts,hasNext,onTurn});
   const [voice,setVoice] = useState<Voice>(() => {
     try { return localStorage.getItem(preference) === 'male' ? 'male' : 'female'; }
     catch { return 'female'; }
@@ -16,6 +19,21 @@ export default function ListenChapter({chapter,bookId,chapterIndex}: {chapter:{t
   const [notice,setNotice] = useState('');
   const cursor = useRef(0);
   const session = useRef<Session|null>(null);
+  useLayoutEffect(() => {
+    const changed = visible.current.page !== page;
+    visible.current = {page,parts,hasNext,onTurn};
+    if (!changed) return;
+    cursor.current = 0;
+    setNotice('');
+    const current = session.current;
+    if (current && current.nextPage === page) {
+      current.nextPage = undefined;
+      current.render?.();
+    } else {
+      release();
+      setState('idle');
+    }
+  }, [page,parts,hasNext,onTurn]);
   function release() {
     const current = session.current;
     session.current = null;
@@ -32,12 +50,12 @@ export default function ListenChapter({chapter,bookId,chapterIndex}: {chapter:{t
     };
     try {
       const audio = new AudioContext();
-      const current = {audio,abort:new AbortController()};
+      const current: Session = {audio,abort:new AbortController()};
       session.current = current;
       const render = async () => {
         try {
           const query = new URLSearchParams({book:bookId,chapter:String(chapterIndex),part:String(cursor.current),voice:selected});
-          const response = await fetch('/api/narration?'+query,{signal:current.abort.signal});
+          const response = await fetch('/api/narration?'+query,{method:'POST',body:visible.current.parts[cursor.current],signal:current.abort.signal});
           if (!response.ok) {
             const reason = await response.text();
             if (session.current === current) {
@@ -53,13 +71,21 @@ export default function ListenChapter({chapter,bookId,chapterIndex}: {chapter:{t
           source.connect(audio.destination);
           source.onended = () => {
             if (session.current !== current) return;
-            if (++cursor.current < parts.length) render();
+            const shown = visible.current;
+            if (++cursor.current < shown.parts.length) render();
+            else if (shown.hasNext) {
+              cursor.current = 0;
+              current.nextPage = shown.page + 1;
+              setState('loading');
+              shown.onTurn(current.nextPage);
+            }
             else { release(); cursor.current = 0; setState('idle'); setNotice('Đã nghe hết chương.'); }
           };
           source.start();
           setState('playing');
         } catch { if (session.current === current) fail(); }
       };
+      current.render = render;
       void audio.resume().then(() => { if(session.current === current) render(); })
         .catch(() => { if(session.current === current) fail(); });
     } catch { fail(); }
