@@ -6,8 +6,8 @@ type Voice = 'female' | 'male';
 type Session = {audio: AudioContext; abort: AbortController; nextPage?:number; render?:()=>void; frame?:number};
 const preference = 'vcl-southern-voice';
 
-export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapterIndex}: {
-  page:number; pageText:string; hasNext:boolean; onTurn:(page:number)=>void; bookId:string; chapterIndex:number
+export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapterIndex,initialWord,onWord}: {
+  initialWord:number; onWord:(word:number)=>void; page:number; pageText:string; hasNext:boolean; onTurn:(page:number)=>void; bookId:string; chapterIndex:number
 }) {
   const clearMark = useRef<(() => void) | null>(null);
   const visible = useRef({page,hasNext,onTurn});
@@ -17,7 +17,9 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
   });
   const [state,setState] = useState<'idle'|'loading'|'playing'|'paused'>('idle');
   const [notice,setNotice] = useState('');
-  const cursor = useRef(0);
+  const cursor = useRef(initialWord);
+  const progress = useRef(onWord);
+  progress.current = onWord;
   const session = useRef<Session|null>(null);
   useLayoutEffect(() => {
     const changed = visible.current.page !== page;
@@ -104,6 +106,7 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
               clearMark.current?.();
               clearMark.current = markLine(root, line.lines[i].range);
               active = i;
+              if (!preview) progress.current(cursor.current + line.lines.slice(0,i).reduce((n,l)=>n+l.count,0));
             }
             current.frame = requestAnimationFrame(paint);
           };
@@ -142,7 +145,7 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
     }}>
       <option value="female">Diễm My · Nữ miền Nam</option><option value="male">Minh Quân · Nam miền Nam</option>
     </select></label>
-    <button type="button" disabled={!pageText.trim()} onClick={() => {
+    <button id="reader-play" type="button" disabled={!pageText.trim()} onClick={() => {
       const current = session.current;
       if (current && state === 'playing') {
         void current.audio.suspend().then(() => { if (session.current === current) setState('paused'); }).catch(() => {});
