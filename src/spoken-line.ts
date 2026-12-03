@@ -46,3 +46,24 @@ export function markLine(root: HTMLElement, range: Range) {
     markers.forEach(item=>item.remove());
   };
 }
+
+// Group complete visual lines for narration so wrapping does not interrupt a phrase.
+export function spokenPassage(root: HTMLElement, offset: number) {
+  const lines: {range: Range; count: number; weight: number}[] = [];
+  let count = 0, last = false, weight = 0;
+  const pieces: string[] = [];
+  while (!last && weight < 900) {
+    const line = spokenLine(root, offset + count);
+    if (!line) break;
+    const words = line.range.toString().trim().normalize('NFC');
+    const durationWeight = Math.max(1, line.count + (words.match(/[,;:]/g)?.length || 0) * 0.5
+      + (words.match(/[.!?…]/g)?.length || 0));
+    lines.push({...line, weight: durationWeight});
+    pieces.push(words);
+    count += line.count;
+    weight += words.length;
+    last = line.last;
+    if (/[.!?…][”’"')]*$/u.test(words)) break;
+  }
+  return lines.length ? {lines, text: pieces.join(' '), count, last} : null;
+}

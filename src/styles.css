@@ -126,3 +126,9 @@ h1,h2,h3,h4,h5,h6{font-weight:700;line-height:1.4}h1 em,h2 em,.community-hero h1
 .reader .reading-options{margin-left:auto}
 .reader .reading-shortcuts{margin-right:auto}
 }
+
+.template-caption strong,.reader-header>strong,.cover-title,.book-card h3{
+  font-family:"VCL Serif",Georgia,serif;
+  letter-spacing:normal;
+  line-height:1.45;
+}

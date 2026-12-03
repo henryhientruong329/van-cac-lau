@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
-import { spokenLine, markLine } from './spoken-line';
+import { spokenPassage, markLine } from './spoken-line';
 
 type Voice = 'female' | 'male';
-type Session = {audio: AudioContext; abort: AbortController; nextPage?:number; render?:()=>void};
+type Session = {audio: AudioContext; abort: AbortController; nextPage?:number; render?:()=>void; frame?:number};
 const preference = 'vcl-southern-voice';
 
 export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapterIndex}: {
@@ -39,10 +39,10 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
     clearMark.current = null;
     const current = session.current;
     session.current = null;
-    if (current) { current.abort.abort(); void current.audio.close().catch(()=>{}); }
+    if (current) { if(current.frame !== undefined) cancelAnimationFrame(current.frame); current.abort.abort(); void current.audio.close().catch(()=>{}); }
   }
   useEffect(() => () => release(), []);
-  function start(selected: Voice) {
+  function start(selected: Voice, preview = false) {
     release();
     setNotice('');
     setState('loading');
@@ -64,20 +64,22 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
       const render = async () => {
         try {
           const root = document.getElementById('reader-story-text');
-          const line = root && spokenLine(root,cursor.current);
+          const line = root && spokenPassage(root,preview ? 0 : cursor.current);
           if (!root || !line) throw Error('empty page');
-          const text = line.range.toString();
+          const text = line.text;
           const pending = ahead;
           ahead = undefined;
-          const buffer = await (pending?.text === text ? pending.audio : loadLine(text,cursor.current));
+          const buffer = await (pending?.text === text ? pending.audio : loadLine(text,preview ? 0 : cursor.current));
           if (session.current !== current) return;
           const source = audio.createBufferSource();
           source.buffer = buffer;
           source.connect(audio.destination);
           source.onended = () => {
             if (session.current !== current) return;
+            if (current.frame !== undefined) cancelAnimationFrame(current.frame);
             const shown = visible.current;
             clearMark.current?.();
+            if (preview) { release(); setState('idle'); setNotice('Đã nghe thử.'); return; }
             cursor.current += line.count;
             if (!line.last) render();
             else if (shown.hasNext) {
@@ -88,14 +90,31 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
             }
             else { release(); cursor.current = 0; setState('idle'); setNotice('Đã nghe hết chương.'); }
           };
-          clearMark.current = markLine(root,line.range);
+          const started = audio.currentTime;
+          const total = line.lines.reduce((sum, item) => sum + item.weight, 0);
+          let active = -1;
+          const paint = () => {
+            if (session.current !== current) return;
+            let position = (audio.currentTime - started) * total / buffer.duration;
+            let i = 0;
+            while (i < line.lines.length - 1 && position >= line.lines[i].weight) {
+              position -= line.lines[i++].weight;
+            }
+            if (i !== active) {
+              clearMark.current?.();
+              clearMark.current = markLine(root, line.lines[i].range);
+              active = i;
+            }
+            current.frame = requestAnimationFrame(paint);
+          };
+          paint();
           source.start();
           setState('playing');
-          if (!line.last) {
+          if (!preview && !line.last) {
             const offset = cursor.current + line.count;
-            const next = spokenLine(root,offset);
+            const next = spokenPassage(root,offset);
             if (next) {
-              const text = next.range.toString();
+              const text = next.text;
               const prepared = loadLine(text,offset);
               // Playback handles failures when it reaches this line.
               void prepared.catch(() => {});
@@ -124,9 +143,15 @@ export default function ListenChapter({page,pageText,hasNext,onTurn,bookId,chapt
       <option value="female">Diễm My · Nữ miền Nam</option><option value="male">Minh Quân · Nam miền Nam</option>
     </select></label>
     <button type="button" disabled={!pageText.trim()} onClick={() => {
-      if (session.current) { release(); setState('paused'); }
+      const current = session.current;
+      if (current && state === 'playing') {
+        void current.audio.suspend().then(() => { if (session.current === current) setState('paused'); }).catch(() => {});
+      } else if (current && state === 'paused') {
+        void current.audio.resume().then(() => { if (session.current === current) setState('playing'); }).catch(() => {});
+      } else if (current) { release(); setState('paused'); }
       else start(voice);
     }}><Volume2 size={18}/>{state === 'loading' || state === 'playing' ? 'Tạm dừng' : state === 'paused' ? 'Nghe tiếp' : 'Nghe truyện'}</button>
+    {state === 'idle' && <button type="button" disabled={!pageText.trim()} title="Nghe thử đoạn đầu trang bằng giọng đã chọn" onClick={() => start(voice,true)}>Nghe thử</button>}
     {state !== 'idle' && <button type="button" onClick={() => {
       release(); cursor.current = 0; setState('idle'); setNotice('');
     }}>Dừng</button>}

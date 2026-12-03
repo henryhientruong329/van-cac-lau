@@ -1,7 +1,7 @@
 /** Normalize rendering text without rewriting the author's spelling. */
 export function normalizeVietnamese(value:string):string {
  return value.replace(/[\u200b\ufeff]/g,'')
-  .replace(/(\p{L}\p{M}*)[ \t]+(?=[\u0300\u0301\u0303\u0309\u0323\u0302\u0306\u031b])/gu,'$1')
+  .replace(/(\p{L}\p{M}*)[\p{Zs}\t]+(?=[\u0300\u0301\u0303\u0309\u0323\u0302\u0306\u031b])/gu,'$1')
   .normalize('NFC');
 }
 export function textPages(value:string,wordsPerPage=140):string[]{
