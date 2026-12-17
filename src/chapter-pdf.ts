@@ -31,3 +31,68 @@ export function renderChapterPdf(book:PdfBook,index:number,{normal,bold,logo,ill
  return doc;
 }
 export async function downloadChapterPdf(book:PdfBook,index:number){const doc=await buildChapterPdf(book,index);doc.save(pdfFilename(book.title,index))}
+
+export async function exportStory(book:PdfBook & {cover?:string},scope:'page'|'chapter'|'book',ci:number,n:number,page:{text:string;html:string}|undefined,progress:(message:string)=>void){
+ const vi=normalizeVietnamese;
+ const title=vi(book.title).trim(),author=vi(book.author||'').trim();
+ if(!author)throw Error('Tác phẩm còn thiếu tên tác giả. Vui lòng báo quản trị viên bổ sung trước khi xuất.');
+ const suffix=scope==='page'?'Trang '+(n+1):scope==='chapter'?'Chương '+(ci+1):'Toàn bộ truyện';
+ progress('Đang tải phông chữ và logo…');
+ const [normal,bold,logo]=await Promise.all([fontBytes('./pdf-fonts/VanCacLau-Regular.ttf'),fontBytes('./pdf-fonts/VanCacLau-Bold.ttf'),pdfImage('./van-cac-lau-logo.png')]);
+ const doc=new jsPDF({unit:'mm',format:'a4',compress:true,putOnlyUsedFonts:true});
+ for(const [style,data] of [['normal',normal],['bold',bold]]){
+  doc.addFileToVFS(style+'.ttf',data);doc.addFont(style+'.ttf','VCL',style);
+ }
+ doc.setProperties({title:title+' — '+suffix,author,creator:'Văn Các Lầu',subject:'© Văn Các Lầu'});
+ let y=36;
+ function next(){doc.addPage();y=36}
+ function write(text:string,size=12,heading=false){
+  doc.setFont('VCL',heading?'bold':'normal').setFontSize(size);
+  if(heading)doc.setTextColor(26,73,65);else doc.setTextColor(40,43,47);
+  const step=size*.56;
+  for(const line of doc.splitTextToSize(vi(text),168)){
+   if(y>268)next();
+   doc.text(line,21,y);y+=step;
+  }
+  y+=2;
+ }
+ async function picture(url:string,key:string,max:number,label:string){
+  const img=await pdfImage(url).catch(()=>{throw Error('Không tải được '+label+'. Hãy kiểm tra ảnh hoặc tải ảnh lên thư viện rồi thử lại.')});
+  const ratio=Math.min(168/img.width,max/img.height);
+  const [w,h]=[img.width*ratio,img.height*ratio];
+  if(y+h>267)next();
+  doc.addImage(img.data,'JPEG',(210-w)/2,y,w,h,key);y+=h+9;
+ }
+ if(scope==='book'){
+  y=50;write(title,23,true);write('Tác giả: '+author,13);write(book.chapters.length+' chương',11);
+  if(book.cover)await picture(book.cover,'cover',145,'ảnh bìa');
+ }
+ const indices=scope==='book'?book.chapters.map((_,i)=>i):[ci];
+ for(const i of indices){
+  const c=book.chapters[i];
+  progress('Đang tạo chương '+(i+1)+' / '+book.chapters.length+'…');
+  await new Promise(r=>setTimeout(r,0));
+  if(scope==='book')next();
+  write(title,17,true);
+  write((vi(c.title)||'Chương '+(i+1))+(scope==='page'?'  ·  '+suffix:''),14,true);
+  write('Tác giả: '+author,10);
+  if(c.image)await picture(c.image,'chapter-'+i,scope==='page'?65:95,'ảnh minh họa chương '+(i+1));
+  const text=scope==='page'?(page!.html?page!.text:page!.text.replace(/\*\*/g,'')):c.richHtml?richPlain(c.richHtml):inlineParts(c.text).map(p=>p.text).join('');
+  for(const para of text.replace(/\r\n?/g,'\n').split('\n'))if(para.trim())write(para.trim());else y+=2;
+ }
+ const count=doc.getNumberOfPages();
+ for(let p=1;p<=count;p++){
+  doc.setPage(p);
+  const r=Math.min(24/logo.width,16/logo.height);
+  doc.addImage(logo.data,'JPEG',20,7,r*logo.width,r*logo.height,'logo');
+  doc.setDrawColor(181,150,87).line(20,27,190,27).line(20,275,190,275);
+  doc.setFont('VCL','bold').setFontSize(11).setTextColor(26,73,65);
+  doc.text('VĂN CÁC LẦU',49,17);
+  doc.setFont('VCL','normal').setFontSize(9);
+  doc.text(suffix,190,17,{align:'right'});
+  doc.text('© '+new Date().getFullYear()+' Văn Các Lầu. Bảo lưu mọi quyền.',20,281);
+  doc.text('Trang '+p+' / '+count,190,281,{align:'right'});
+  doc.setFontSize(8);doc.text('Tác giả: '+author.replace(/\s+/g,' '),20,287,{maxWidth:169});
+ }
+ doc.save(pdfFilename(title,ci).replace(/-chuong-\d+\.pdf$/, '-'+(scope==='page'?'trang-'+(n+1):scope==='chapter'?'chuong-'+(ci+1):'toan-bo')+'.pdf'));
+}

@@ -224,3 +224,24 @@ header.palace{gap:5px;padding:6px 0}
 .palace nav button{min-height:63px}
 .palace .header-actions .member-btn{max-width:134px;font-size:12px}
 }
+.reader .reading-bar button.vcl-export{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#f4e5c6;color:#533918;border:1px solid #c8a66a;padding:8px 13px;border-radius:24px;font:600 13px/1.4 "VCL Sans";min-height:42px;white-space:nowrap}
+.reader .reading-bar{flex-wrap:wrap}
+.reader dialog.vcl-pdf{margin:auto;padding:0;width:min(435px,94vw);max-height:90dvh;overflow:auto;border:1px solid #c3a974;border-radius:18px;background:#fffaf0;color:#193f38;box-shadow:0 20px 80px #0004;text-align:left;font:14px/1.5 "VCL Sans"}
+.vcl-pdf::backdrop{background:#081917aa}
+.vcl-pdf form{padding:24px}
+.vcl-pdf form>button:first-child{float:right;color:#183931}
+.vcl-pdf form small{color:#785419;letter-spacing:2px}
+.vcl-pdf form h2{font:700 27px "VCL Serif";margin:8px 0;color:#193f38}
+.vcl-pdf form p{font:14px/1.55 "VCL Sans";margin:12px 0;color:#435851;overflow-wrap:anywhere}
+.vcl-pdf form fieldset{display:grid;gap:6px;border:0;padding:0;min-width:0;margin:0}
+.vcl-pdf legend{padding:6px 0;font-weight:bold}
+.vcl-pdf form label{display:flex;align-items:center;gap:10px;background:white;padding:10px;border-radius:9px;margin:0;color:#183931;border:1px solid #ddd7c9}
+.vcl-pdf form label:has(:checked){background:#e4f1eb;border-color:#468072}
+.vcl-pdf form input{margin:0;width:85px;color:#193f38;background:white;accent-color:#215346}
+.vcl-pdf form input[type=radio]{height:18px;width:18px;min-height:0}
+.reader .vcl-pdf form select{width:100%;min-width:0;background:white;color:#193f38}
+.reader .vcl-pdf form button.primary{background:#214c43;color:white;width:100%;border-radius:12px;justify-content:center;padding:13px}
+.vcl-pdf form p[role=alert]{color:#97283e}
+.reader .reading-bar .vcl-pdf form fieldset label{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;font-size:14px;white-space:nowrap}
+.reader .reading-bar .vcl-pdf form input[type=radio]{flex:0 0 18px;width:18px;min-width:18px;padding:0}
+.reader .reading-bar .vcl-pdf form input[type=number]{flex:0 1 100px;min-width:55px}
