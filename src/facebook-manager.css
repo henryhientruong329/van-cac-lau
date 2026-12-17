@@ -1,0 +1,12 @@
+.fb-manager{color:#25483f;overflow-wrap:anywhere}
+.fb-manager :is(.fb-connection,.fb-tools,article){display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.fb-manager .fb-connection{padding:22px;background:#e6efe9;border-radius:15px}
+.fb-manager .fb-tools{margin:24px 0 12px}
+.fb-manager :is(article,.fb-connection)>div,.fb-manager h2{flex:1 1 240px;margin:0}
+.fb-manager article{padding:17px;background:#fffdf8;border-bottom:1px solid #e3e3d8}
+.fb-manager :is(p,h3){margin:6px 0;line-height:1.55}
+.fb-manager h3{font-size:17px}
+.fb-manager select{width:auto;min-height:42px;border:1px solid #c1cdc7;border-radius:8px;padding:0 12px;background:white;color:inherit}
+.fb-manager .fb-failed,.fb-manager .fb-uncertain{color:#a03222}
+.fb-manager .fb-sent,.fb-manager .fb-ok{color:#13653e}
+.fb-manager .fb-pending,.fb-manager .fb-processing{color:#875400}

@@ -1,3 +1,4 @@
+import {checkPage} from './narration/facebook-check.js';
 import { narrate } from './narration/service.js';
 // Văn Các Lầu: server-only Facebook publisher. No public publishing endpoint.
 const PAGE = '1469158019612711';
@@ -65,6 +66,7 @@ export async function publishPending(env) {
 }
 export default {
   async fetch(request,env,ctx) {
+    if (new URL(request.url).pathname === '/api/facebook/check') return checkPage(request,env,PAGE);
     if (new URL(request.url).pathname !== '/api/narration') return env.ASSETS.fetch(request);
     try { return await narrate(request,env,ctx); }
     catch { return new Response('Tạm thời chưa tải được giọng đọc.',{status:502}); }
